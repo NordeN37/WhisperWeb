@@ -34,6 +34,10 @@ log = logging.getLogger("whisper-lab")
 
 engine = Engine(settings)
 store = JobStore(settings, engine)
+mcp = None
+if settings.api_token and (os.environ.get("WHISPER_DESKTOP") or os.environ.get("WHISPER_MCP_ENABLED", "").lower() in ("1", "true", "yes", "on")):
+    from .mcp_server import create_mcp
+    mcp = create_mcp(store, settings)
 
 STATIC_DIR = BASE_DIR / "static"
 CHUNK = 1 << 20  # 1 МБ: заливка двухгигабайтного mp4 не должна лежать в памяти
@@ -53,10 +57,16 @@ async def lifespan(app: FastAPI):
             "кто дотянется до порта",
             settings.host,
         )
-    yield
+    if mcp is not None:
+        async with mcp.session_manager.run():
+            yield
+    else:
+        yield
 
 
-app = FastAPI(title="Whisper Web", version="2.2.0", lifespan=lifespan)
+app = FastAPI(title="Whisper Web", version="2.3.0", lifespan=lifespan)
+if mcp is not None:
+    app.mount("/mcp", mcp.asgi_app)
 
 if settings.cors_origins:
     from fastapi.middleware.cors import CORSMiddleware
@@ -102,6 +112,7 @@ def health(_: None = Auth) -> dict:
         "auth": bool(settings.api_token) and not bool(os.environ.get("WHISPER_DESKTOP")),
         "keep_audio": settings.keep_audio,
         "retention_hours": settings.retention_hours,
+        "mcp_enabled": mcp is not None,
     }
 
 

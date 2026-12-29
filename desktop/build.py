@@ -49,7 +49,7 @@ def main():
           '--distpath',dest,'--workpath',ROOT/'build-desktop','--specpath',ROOT/'build-desktop',
           '--add-data',f'{ROOT / "static"}{os.pathsep}static',
           '--collect-all','faster_whisper','--collect-all','ctranslate2','--collect-all','sherpa_onnx',
-          '--collect-all','onnxruntime','--collect-all','uvicorn','--copy-metadata','faster-whisper',
+          '--collect-all','onnxruntime','--collect-all','uvicorn','--collect-all','mcp','--copy-metadata','faster-whisper',
           '--exclude-module','imageio_ffmpeg','--exclude-module','torch','--exclude-module','tensorflow','--exclude-module','matplotlib']
     icon=ROOT/'desktop'/'icon'/('whisper.icns' if sys.platform=='darwin' else 'whisper.ico' if sys.platform=='win32' else 'whisper.png')
     if icon.is_file(): opts+=['--icon',icon]

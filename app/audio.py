@@ -79,7 +79,7 @@ def _convert(src: Path, dst: Path, codec: str, filters: str = "") -> float:
     opts = ["-compression_level", "5", "-sample_fmt", "s16"] if codec == "flac" else []
     filter_args = ["-af", filters] if filters else []
     proc = subprocess.run(
-        [ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(src),
+        [ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-protocol_whitelist", "file,pipe,crypto,data", "-i", str(src),
          "-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
          "-ac", "1", "-ar", str(TARGET_RATE), *filter_args, "-c:a", codec, *opts, str(dst)],
         capture_output=True, text=True,

@@ -1,3 +1,4 @@
+-r ../requirements-mcp.txt
 -r ../requirements.txt
 faster-whisper==1.2.1
 ctranslate2==4.8.1
