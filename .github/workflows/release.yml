@@ -62,7 +62,7 @@ jobs:
           architecture: ${{ matrix.arch }}
       - name: Install Linux GUI test prerequisites
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb espeak-ng libxcb-cursor0 libxcb-xinerama0 libxkbcommon-x11-0 libgl1 libegl1 libnss3 libasound2t64
+        run: sudo apt-get update && sudo apt-get install -y xvfb espeak-ng libxcb-cursor0 libxcb-xinerama0 libxcb-shape0 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-xkb1 libxkbcommon-x11-0 libgl1 libegl1 libnss3 libasound2t64
       - name: Install native Python build dependencies
         run: python -m pip install -r desktop/requirements-build.txt
       - name: Unit tests
@@ -105,7 +105,7 @@ jobs:
           espeak-ng -w smoke.wav 'The offline transcription model is packaged inside the application.'
           exe='dist-desktop/Whisper Desktop/Whisper Desktop'
           "$exe" --self-test smoke.wav
-          QTWEBENGINE_DISABLE_SANDBOX=1 xvfb-run -a "$exe" --window-test
+          QT_DEBUG_PLUGINS=1 QTWEBENGINE_DISABLE_SANDBOX=1 xvfb-run -a "$exe" --window-test
       - name: Test packaged Windows application
         if: runner.os == 'Windows'
         shell: pwsh
