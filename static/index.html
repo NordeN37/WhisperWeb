@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Whisper Web — расшифровка речи</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎙️</text></svg>">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="dot" id="dot"></span>
+      <h1>Whisper Web</h1>
+      <span class="muted" id="engine">подключаюсь…</span>
+    </div>
+    <div class="top-actions">
+      <input id="token" class="token" type="password" placeholder="API-токен" autocomplete="off" hidden>
+      <button id="warmup" class="ghost" type="button">Прогреть модель</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="col left">
+      <div class="panel">
+        <div id="drop" class="drop" tabindex="0" role="button" aria-label="Выбрать файлы">
+          <strong>Перетащите аудио или видео</strong>
+          <span class="muted">mp3, wav, m4a, ogg, mp4, mov, mkv — всё, что читает ffmpeg</span>
+          <span class="muted small">Видео → звук 16 кГц, моно, FLAC без потерь после нормализации</span>
+          <span class="muted small" id="limit"></span>
+          <input id="file" type="file" multiple accept="audio/*,video/*,.mkv,.webm,.amr,.opus" hidden>
+        </div>
+
+        <div class="grid">
+          <label>Язык
+            <select id="language">
+              <option value="">Определить автоматически</option>
+              <option value="ru" selected>Русский</option>
+              <option value="en">English</option>
+              <option value="uk">Українська</option>
+              <option value="de">Deutsch</option>
+              <option value="fr">Français</option>
+              <option value="es">Español</option>
+              <option value="it">Italiano</option>
+              <option value="pt">Português</option>
+              <option value="pl">Polski</option>
+              <option value="tr">Türkçe</option>
+              <option value="zh">中文</option>
+              <option value="ja">日本語</option>
+              <option value="ar">العربية</option>
+              <option value="kk">Қазақша</option>
+              <option value="hy">Հայերեն</option>
+            </select>
+          </label>
+          <label>Задача
+            <select id="task">
+              <option value="transcribe" selected>Расшифровать как есть</option>
+              <option value="translate">Перевести на английский</option>
+            </select>
+            <span class="hint" id="task-hint"></span>
+          </label>
+        </div>
+
+        <div class="speaker-options">
+          <label class="check"><input id="enhance" type="checkbox"> Улучшить речь (шумные / тихие записи)</label>
+          <span class="hint">Мягкое шумоподавление и выравнивание громкости. Для чистых записей лучше оставить выключенным.</span>
+          <label class="check"><input id="diarize" type="checkbox" checked> Разделять говорящих</label>
+          <label>Число спикеров (0 — автоматически)<input id="num-speakers" type="number" min="0" max="20" value="0"></label>
+          <span class="hint">Голоса группируются внутри этой записи; имена можно задать вручную после расшифровки.</span>
+        </div>
+        <details class="advanced">
+          <summary>Тонкая настройка</summary>
+          <label>Термины и имена собственные
+            <textarea id="hotwords" rows="2"
+              placeholder="Например: фамилии, технологии и названия проектов"></textarea>
+            <span class="hint">Подсказка словаря: модель начнёт писать их правильно.</span>
+          </label>
+          <label>Затравка (стиль и контекст)
+            <textarea id="prompt" rows="2"
+              placeholder="Урок по колористике для художников. Пунктуация, без сленга."></textarea>
+            <span class="hint">Влияет и на терминологию, и на манеру расстановки знаков.</span>
+          </label>
+          <div class="grid">
+            <label>Ширина луча
+              <input id="beam" type="number" min="1" max="10" value="5">
+              <span class="hint">1 — быстрее, 5 — точнее.</span>
+            </label>
+            <div class="checks">
+              <label class="check"><input id="vad" type="checkbox" checked> Вырезать тишину (VAD)</label>
+              <label class="check"><input id="words" type="checkbox" checked> Пословные тайминги</label>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="panel jobs">
+        <div class="panel-head">
+          <h2>Очередь</h2>
+          <button id="refresh" class="ghost small" type="button">Обновить</button>
+        </div>
+        <ul id="jobs" class="job-list"><li class="muted pad">Пока пусто.</li></ul>
+      </div>
+    </section>
+
+    <section class="col right">
+      <div class="panel result" id="result">
+        <div class="empty muted">
+          <p>Здесь появится расшифровка.</p>
+          <p class="small">Выберите файл слева — очередь считает по одному, чтобы не делить процессор.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <template id="tpl-result">
+    <div class="panel-head">
+      <h2 class="fname"></h2>
+      <div class="stats muted small"></div>
+    </div>
+    <label class="audio-variant" hidden>Сравнить звук до и после обработки
+      <select><option value="processed">Улучшенный (для распознавания)</option><option value="original">До улучшения (нормализованный)</option></select>
+    </label>
+    <audio class="player" controls preload="metadata"></audio>
+    <div class="enhancement-warning muted small"></div>
+    <div class="toolbar">
+      <div class="downloads">
+        <a class="btn" data-fmt="txt" download>TXT</a>
+        <a class="btn" data-fmt="srt" download>SRT</a>
+        <a class="btn" data-fmt="vtt" download>VTT</a>
+        <a class="btn" data-fmt="md" download>MD</a>
+        <a class="btn" data-fmt="json" download>JSON</a>
+        <button class="btn copy" type="button">Скопировать текст</button>
+      </div>
+      <label class="sub-opt small muted">Символов в строке субтитра
+        <input class="maxline" type="number" min="16" max="120" value="42">
+      </label>
+      <input class="search" type="search" placeholder="Поиск по расшифровке">
+    </div>
+    <div class="speaker-warning muted small"></div>
+    <div class="speaker-editor"></div>
+    <ol class="segments"></ol>
+  </template>
+
+  <script src="/static/app.js?v=2.2"></script>
+</body>
+</html>

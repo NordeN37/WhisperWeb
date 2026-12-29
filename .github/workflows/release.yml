@@ -1,0 +1,151 @@
+name: Offline desktop release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to rebuild
+        required: true
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  HF_HUB_DISABLE_XET: '1'
+  PIP_NO_CACHE_DIR: '1'
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "WhisperWeb $RELEASE_TAG" --notes-file desktop/release-notes.md
+          fi
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            platform: windows-x64
+            arch: x64
+          - runner: macos-15
+            platform: macos-arm64
+            arch: arm64
+          - runner: macos-15-intel
+            platform: macos-x64
+            arch: x64
+          - runner: ubuntu-24.04
+            platform: linux-x64
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: ${{ matrix.arch }}
+      - name: Install Linux GUI test prerequisites
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb espeak-ng libxcb-cursor0 libxcb-xinerama0 libxkbcommon-x11-0 libgl1 libegl1 libnss3 libasound2t64
+      - name: Install native Python build dependencies
+        run: python -m pip install -r desktop/requirements-build.txt
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Get pinned model files and verify SHA256
+        run: python desktop/fetch_models.py
+      - name: Build LGPL FFmpeg (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: bash desktop/build_ffmpeg.sh
+      - name: Set up Windows native compiler
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-gcc make diffutils pkgconf curl tar gzip
+      - name: Build LGPL FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: bash desktop/build_ffmpeg.sh
+      - name: Package native app (Unix)
+        if: runner.os != 'Windows'
+        run: python desktop/build.py --ffmpeg ffmpeg-build/FFmpeg-n7.1.1/ffmpeg
+      - name: Package native app (Windows)
+        if: runner.os == 'Windows'
+        run: python desktop/build.py --ffmpeg ffmpeg-build/FFmpeg-n7.1.1/ffmpeg.exe
+      - name: Test packaged macOS application
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          say -o smoke.aiff 'The offline transcription model is packaged inside the application.'
+          exe='dist-desktop/Whisper Desktop.app/Contents/MacOS/Whisper Desktop'
+          env PATH=/usr/bin:/bin "$exe" --self-test smoke.aiff
+          env PATH=/usr/bin:/bin "$exe" --window-test
+      - name: Test packaged Linux application
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          espeak-ng -w smoke.wav 'The offline transcription model is packaged inside the application.'
+          exe='dist-desktop/Whisper Desktop/Whisper Desktop'
+          "$exe" --self-test smoke.wav
+          QTWEBENGINE_DISABLE_SANDBOX=1 xvfb-run -a "$exe" --window-test
+      - name: Test packaged Windows application
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $s.SetOutputToWaveFile("$PWD\smoke.wav")
+          $s.Speak('The offline transcription model is packaged inside the application.')
+          $s.Dispose()
+          $exe = "$PWD\dist-desktop\Whisper Desktop\Whisper Desktop.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList @('--self-test', "`"$PWD\smoke.wav`"") -PassThru -Wait
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          $p = Start-Process -FilePath $exe -ArgumentList '--window-test' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+      - name: Archive release bundle, preserving macOS/Linux symlinks
+        run: python desktop/package_release.py ${{ matrix.platform }} ${{ env.RELEASE_TAG }}
+      - name: Attach verified build to draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: gh release upload "$RELEASE_TAG" release/* --clobber
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+      - name: Verify all four target packages then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release view "$RELEASE_TAG" --json assets > assets.json
+          python - <<'PY'
+          import os,json
+          tag=os.environ['RELEASE_TAG']; assets=json.load(open('assets.json'))['assets']; names=[a['name'] for a in assets]
+          for platform in ('windows-x64','macos-arm64','macos-x64','linux-x64'):
+              assert any(x.startswith(f'WhisperWeb-{tag}-{platform}.') for x in names), platform
+              assert f'{platform}-SHA256SUMS.txt' in names, platform
+          print(names)
+          PY
+          gh release edit "$RELEASE_TAG" --draft=false --latest
+          gh release view "$RELEASE_TAG" --json url,isDraft,assets

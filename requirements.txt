@@ -1,0 +1,17 @@
+# Зависимости whisper-lab. Torch здесь нет и не должно быть: faster-whisper
+# считает на CTranslate2, и весь набор ставится за полминуты вместо четырёх
+# гигабайт колёс PyTorch.
+
+faster-whisper>=1.1.0,<2      # 1.1 — первая версия, которая знает large-v3-turbo по имени
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30,<1
+python-multipart>=0.0.9       # multipart-загрузка файлов в FastAPI
+
+# huggingface_hub 1.x качает веса через httpx, а тот отказывается работать с
+# socks5-прокси без этого пакета. В корпоративной сети с ALL_PROXY=socks5://…
+# без него скачивание модели падает с невнятным ImportError.
+socksio>=1.0
+
+
+# Local offline speaker segmentation and clustering
+sherpa-onnx==2.0.4
